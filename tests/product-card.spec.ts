@@ -54,21 +54,7 @@ async function mockRpc(page: Page) {
           }
           if (msg._tag !== "Request") continue
           let value: unknown
-          if (msg.tag === "login") {
-            value = {
-              id: "s1",
-              token: { expires: Date.now() + 86_400_000, token: "t" },
-              location: {
-                _tag: "Set",
-                region: "NI_Zone_1",
-                code: "9518",
-                city: "Grey Lynn",
-                country: "New Zealand",
-                state: "NI",
-                website: "NZ",
-              },
-            }
-          } else if (msg.tag === "search") {
+          if (msg.tag === "search") {
             value = {
               totalCount: 2,
               facets: [],

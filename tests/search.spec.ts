@@ -50,20 +50,7 @@ async function mockRpc(
           if (msg._tag !== "Request") continue
           let value: unknown
           let held: Promise<void> | undefined
-          if (msg.tag === "login") {
-            value = {
-              id: "s1",
-              token: { expires: Date.now() + 86_400_000, token: "t" },
-              location: {
-                _tag: "Unset",
-                country: "New Zealand",
-                website: "NZ",
-                code: "9489",
-                region: "NI_Zone_9",
-                state: "NI",
-              },
-            }
-          } else if (msg.tag === "search") {
+          if (msg.tag === "search") {
             const p = msg.payload
             const price = optValue(p.priceRange)
             searches.push({

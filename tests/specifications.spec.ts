@@ -109,20 +109,7 @@ async function mockRpc(page: Page) {
           }
           if (msg._tag !== "Request") continue
           let value: unknown
-          if (msg.tag === "login") {
-            value = {
-              id: "s1",
-              token: { expires: Date.now() + 86_400_000, token: "t" },
-              location: {
-                _tag: "Unset",
-                country: "New Zealand",
-                website: "NZ",
-                code: "9489",
-                region: "NI_Zone_9",
-                state: "NI",
-              },
-            }
-          } else if (msg.tag === "productInfo") {
+          if (msg.tag === "productInfo") {
             value = productInfo
           } else {
             continue

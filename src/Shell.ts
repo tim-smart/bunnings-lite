@@ -490,7 +490,7 @@ export const ShellNoDeps = ShellDef.make({
 })
 
 // One of each for the whole app. A component below that provides the same
-// Layer gets the one built here: the session's login, the open journal and
+// Layer gets the one built here: the RPC connection, the open journal and
 // the connection to the sync remote aren't made twice.
 const Shared = Layer.mergeAll(
   Session.layer,

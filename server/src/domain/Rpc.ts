@@ -1,10 +1,8 @@
-import { AuthMiddleware } from "./Auth.ts"
+import { LocationMiddleware } from "./Location.ts"
 import {
   FulfillmentInfoWithLocation,
   ProductPriceInfo,
   SearchResponseData,
-  Session,
-  SessionLocation,
   Store,
 } from "./Bunnings.ts"
 import { ProductReview, ReviewStats } from "./Bazaar.ts"
@@ -13,12 +11,6 @@ import * as Rpc from "effect/rpc/Rpc"
 import * as Schema from "effect/Schema"
 
 export class Rpcs extends RpcGroup.make(
-  Rpc.make("login", {
-    payload: {
-      location: Schema.Option(SessionLocation),
-    },
-    success: Session,
-  }),
   Rpc.make("search", {
     payload: {
       query: Schema.String,
@@ -65,4 +57,4 @@ export class Rpcs extends RpcGroup.make(
     stream: true,
     success: Store,
   }),
-).middleware(AuthMiddleware) {}
+).middleware(LocationMiddleware) {}

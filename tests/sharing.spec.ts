@@ -229,43 +229,29 @@ const mockApi = (context: BrowserContext) =>
             continue
           }
           if (msg._tag !== "Request") continue
-          if (msg.tag !== "login" && msg.tag !== "search") continue
-          const value =
-            msg.tag === "login"
-              ? {
-                  id: "s1",
-                  token: { expires: Date.now() + 86_400_000, token: "t" },
-                  location: {
-                    _tag: "Unset",
-                    country: "New Zealand",
-                    website: "NZ",
-                    code: "9489",
-                    region: "NI_Zone_9",
-                    state: "NI",
+          if (msg.tag !== "search") continue
+          const value = {
+            totalCount: 1,
+            facets: [],
+            results: [
+              {
+                id: msg.payload.query.replaceAll(" ", "-"),
+                title: msg.payload.query,
+                url: "https://example.com/p",
+                images: [
+                  {
+                    mime: "image/jpeg",
+                    sequence: "0",
+                    thumbnailUrl: "https://example.com/t.jpg",
+                    url: "https://example.com/i.jpg",
                   },
-                }
-              : {
-                  totalCount: 1,
-                  facets: [],
-                  results: [
-                    {
-                      id: msg.payload.query.replaceAll(" ", "-"),
-                      title: msg.payload.query,
-                      url: "https://example.com/p",
-                      images: [
-                        {
-                          mime: "image/jpeg",
-                          sequence: "0",
-                          thumbnailUrl: "https://example.com/t.jpg",
-                          url: "https://example.com/i.jpg",
-                        },
-                      ],
-                      price: 20,
-                      numberOfReviews: 1,
-                      rating: 4,
-                    },
-                  ],
-                }
+                ],
+                price: 20,
+                numberOfReviews: 1,
+                rating: 4,
+              },
+            ],
+          }
           ws.send(
             JSON.stringify({
               _tag: "Exit",

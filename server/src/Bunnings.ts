@@ -3,16 +3,16 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import {
-  CurrentSession,
-  FulfillmentResponse,
-  ItemLocationResponse,
-  PriceResponse,
+  CurrentLocation,
+  FulfillmentInfo,
+  FulfillmentInfoWithLocation,
+  ItemLocations,
+  PageData,
+  PriceInfo,
+  ProductInfo,
   ProductPriceInfo,
-  ProductResponse,
-  SearchResponse,
-  Session,
+  SearchPageData,
   SessionToken,
-  SessionUnsetLocation,
   sites,
   StoresNotFound,
   StoresResponse,
@@ -20,13 +20,15 @@ import {
 } from "./domain/Bunnings.ts"
 import {
   Cookies,
-  HttpBody,
   HttpClient,
   HttpClientRequest,
   HttpClientResponse,
 } from "effect/http"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { NodeHttpClient } from "@effect/platform-node"
@@ -40,6 +42,13 @@ interface Coordinates {
 
 export class GuestTokenError extends Data.TaggedError("GuestTokenError") {}
 
+export class BuildIdError extends Data.TaggedError("BuildIdError") {}
+
+/**
+ * Each call prices and stocks for the store of the request that made it.
+ *
+ * @effect-expect-leaking CurrentLocation
+ */
 export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
   make: Effect.gen(function* () {
     const defaultClient = yield* HttpClient.HttpClient
@@ -47,9 +56,9 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
     // Replays the site's hidden iframe OAuth implicit flow. The redirect chain
     // sets cookies on each hop, and the token arrives in the fragment of the
     // final redirect back to bunnings.co.nz.
-    const makeSession = Effect.fn("Bunnings.makeSession")(function* (
-      id: string,
-    ) {
+    // Only the stores endpoint needs a token, and one guest token serves
+    // every client until it expires.
+    const fetchGuestToken = Effect.fn("Bunnings.guestToken")(function* () {
       let cookies = Cookies.empty
       let request = HttpClientRequest.get(
         "https://authorisation.api.bunnings.co.nz/connect/authorize",
@@ -76,44 +85,81 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
         if (!location) break
         const url = new URL(location, response.request.url)
         if (url.origin === "https://www.bunnings.co.nz") {
-          const token = yield* SessionToken.fromFragment(url.hash.slice(1))
-          return new Session({
-            id,
-            token,
-            location: SessionUnsetLocation.default,
-          })
+          return yield* SessionToken.fromFragment(url.hash.slice(1))
         }
         cookies = Cookies.merge(cookies, response.cookies)
         request = HttpClientRequest.get(url)
       }
       return yield* new GuestTokenError()
     })
+    const guestToken = yield* Effect.cachedWithTTL(fetchGuestToken(), (exit) =>
+      Exit.isSuccess(exit)
+        ? DateTime.distance(
+            DateTime.nowUnsafe(),
+            DateTime.subtract(exit.value.expires, { hours: 1 }),
+          )
+        : Duration.zero,
+    )
 
     const apiClient = Effect.fnUntraced(function* (
-      version = "v1",
-      locationHeaders?: Record<string, string>,
+      headers: Record<string, string>,
     ) {
-      const session = yield* CurrentSession
+      const token = yield* guestToken
       return defaultClient.pipe(
         HttpClient.mapRequest(
-          HttpClientRequest.prependUrl(
-            `https://api.prod.bunnings.com.au/${version}`,
-          ),
+          HttpClientRequest.prependUrl("https://api.prod.bunnings.com.au/v1"),
         ),
-        HttpClient.mapRequest(
-          HttpClientRequest.bearerToken(session.token.token),
-        ),
+        HttpClient.mapRequest(HttpClientRequest.bearerToken(token.token)),
         HttpClient.mapRequest(
           HttpClientRequest.setHeaders({
             accept: "application/json, text/plain, */*",
-            "accept-language":
-              "en-AU,en-NZ;q=0.9,en-GB;q=0.8,en-US;q=0.7,en;q=0.6,de;q=0.5",
             clientid: "mHPVWnzuBkrW7rmt56XGwKkb5Gp9BJMk",
-            ...(locationHeaders ?? session.location.httpHeaders),
+            ...headers,
             stream: "RETAIL",
             userid: "anonymous",
           }),
         ),
+      )
+    })
+
+    // Next.js serves each page's data from a path that includes the id of the
+    // current deploy, so it changes whenever Bunnings ships the site.
+    const buildIds = new Map<string, string>()
+    const buildId = Effect.fnUntraced(function* (site: Site, refresh: boolean) {
+      const cached = buildIds.get(site.origin)
+      if (cached && !refresh) return cached
+      const html = yield* defaultClient
+        .get(site.origin)
+        .pipe(Effect.flatMap((res) => res.text))
+      const id = /"buildId":"([^"]+)"/.exec(html)?.[1]
+      if (!id) return yield* new BuildIdError()
+      buildIds.set(site.origin, id)
+      return id
+    })
+
+    // The API endpoints for search and product details sit behind a
+    // Cloudflare challenge. The website's own page data does not.
+    const pageData = Effect.fnUntraced(function* (
+      path: string,
+      urlParams: Record<string, string>,
+    ) {
+      const location = yield* CurrentLocation
+      const get = (id: string) =>
+        defaultClient.get(
+          `${location.site.origin}/_next/data/${id}${path}.json`,
+          {
+            urlParams,
+            headers: {
+              cookie: `storeId=${location.code}; regionCode=${location.region}`,
+            },
+          },
+        )
+      let res = yield* get(yield* buildId(location.site, false))
+      if (res.status === 404) {
+        res = yield* get(yield* buildId(location.site, true))
+      }
+      return yield* HttpClientResponse.filterStatusOk(res).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(PageData)),
       )
     })
 
@@ -124,14 +170,22 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
         readonly priceRange: Option.Option<readonly [number, number]>
         readonly ratingRange: Option.Option<readonly [number, number]>
       }) {
-        const client = yield* apiClient()
-        const session = yield* CurrentSession
-        const res = yield* client.post("/coveo/search", {
-          body: HttpBody.jsonUnsafe(searchPayload(session, options)),
+        const location = yield* CurrentLocation
+        const page = yield* pageData("/search/products", {
+          q: options.query,
+          page: String(Math.floor(options.offset / searchPageSize) + 1),
+          sort: "BoostOrder",
+          ...Option.match(options.priceRange, {
+            onNone: () => ({}),
+            onSome: ([start, end]) => ({ price: `${start}-${end}` }),
+          }),
+          ...Option.match(options.ratingRange, {
+            onNone: () => ({}),
+            onSome: ([start, end]) => ({ rating: `${start}-${end}` }),
+          }),
         })
-        const results =
-          yield* HttpClientResponse.schemaBodyJson(SearchResponse)(res)
-        return results.data
+        const data = yield* decodeSearchPage(page.query("coveo-search"))
+        return data.toResponse(location.site)
       },
       (effect, options) =>
         Effect.withSpan(effect, "Bunnings.search", {
@@ -139,35 +193,29 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
         }),
     )
 
-    const productInfo = Effect.fn("Bunnings.productInfo")(function* (
+    // Product pages redirect unless the url has the product's slug.
+    const slugs = new Map<string, string>()
+    const productPage = Effect.fn("Bunnings.productPage")(function* (
       id: string,
     ) {
-      const client = yield* apiClient()
-      const res = yield* client.get(`/products/${id}`)
-      const result =
-        yield* HttpClientResponse.schemaBodyJson(ProductResponse)(res)
-      return result.data
-    })
-
-    const priceInfo = Effect.fn("Bunnings.priceInfo")(function* (id: string) {
-      const client = yield* apiClient("v2")
-      const res = yield* client.get(`/products/${id}/priceInfo`)
-      const result =
-        yield* HttpClientResponse.schemaBodyJson(PriceResponse)(res)
-      return result.data
+      const page = yield* pageData("/productdetail", {
+        pid: id,
+        productName: slugs.get(id) ?? "",
+      })
+      const slug = page.redirect && /^\/(.+)_p[^/]+$/.exec(page.redirect)?.[1]
+      if (!slug) return page
+      slugs.set(id, slug)
+      return yield* pageData("/productdetail", { pid: id, productName: slug })
     })
 
     const productInfoWithPrice = Effect.fn("Bunnings.productInfoWithPrice")(
       function* (id: string) {
-        const session = yield* CurrentSession
-        const [info, price] = yield* Effect.all(
-          [productInfo(id), priceInfo(id)],
-          { concurrency: 2 },
-        )
+        const location = yield* CurrentLocation
+        const page = yield* productPage(id)
         return new ProductPriceInfo({
-          info,
-          price,
-          website: session.location.website,
+          info: yield* decodeProductInfo(page.query("retail-product")),
+          price: yield* decodePriceInfo(page.query("product-retail-price")),
+          website: location.website,
         })
       },
     )
@@ -175,27 +223,27 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
     const fulfillment = Effect.fn("Bunnings.fulfillment")(function* (
       id: string,
     ) {
-      const session = yield* CurrentSession
-      if (session.location._tag === "Unset") {
+      const location = yield* CurrentLocation
+      if (location._tag === "Unset") {
         return Option.none()
       }
-      const client = yield* apiClient("v2")
-      return yield* client
-        .post(`/products/${id}/fulfillment`, {
-          body: HttpBody.jsonUnsafe({
-            includeVariantStock: true,
-            isToggled: true,
-            locationCode: session.location.code,
-            storeRadius: "200000",
+      const page = yield* productPage(id)
+      const info = yield* Effect.option(
+        decodeFulfillmentInfo(page.query("product-fulfilment")),
+      )
+      const locations = yield* Effect.option(
+        decodeItemLocations(page.query("product-aisle-item-location")),
+      )
+      return Option.map(
+        info,
+        (fulfillment) =>
+          new FulfillmentInfoWithLocation({
+            fulfillment,
+            location: Option.flatMap(locations, (_) =>
+              Arr.head(_.flatMap((_) => _.inStoreLocations)),
+            ),
           }),
-        })
-        .pipe(
-          Effect.flatMap(
-            HttpClientResponse.schemaBodyJson(FulfillmentResponse),
-          ),
-          Effect.map((_) => Option.some(_.data)),
-          Effect.catchTag("SchemaError", () => Effect.succeedNone),
-        )
+      )
     })
 
     const storesPage = Effect.fn("Bunnings.stores")(function* (options: {
@@ -203,7 +251,7 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
       readonly near?: Coordinates
       readonly page: number
     }) {
-      const client = yield* apiClient("v1", {
+      const client = yield* apiClient({
         country: options.site.website,
         currency: options.site.currency,
         locale: options.site.locale,
@@ -233,34 +281,6 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
               ? result.data
               : { stores: [], pagination: { totalPages: 0 } },
           ),
-        )
-    })
-
-    const productLocation = Effect.fn("Bunnings.productLocation")(function* (
-      id: string,
-    ) {
-      const session = yield* CurrentSession
-      if (session.location._tag === "Unset") {
-        return Option.none()
-      }
-      const client = yield* apiClient("v1")
-      return yield* client
-        .get(`/item-api/locations`, {
-          urlParams: {
-            locationCode: session.location.code,
-            productCode: id,
-          },
-        })
-        .pipe(
-          Effect.flatMap(
-            HttpClientResponse.schemaBodyJson(ItemLocationResponse),
-          ),
-          Effect.map((_) =>
-            Option.some(_.data.flatMap((_) => _.inStoreLocations)).pipe(
-              Option.filter(Arr.isArrayNonEmpty),
-            ),
-          ),
-          Effect.catchTag("SchemaError", () => Effect.succeedNone),
         )
     })
 
@@ -299,15 +319,11 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
     )
 
     return {
-      makeSession,
       search,
-      productInfo,
-      priceInfo,
       productInfoWithPrice,
       stores,
       allStores,
       fulfillment,
-      productLocation,
     } as const
   }),
 }) {
@@ -316,194 +332,12 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
   )
 }
 
-const searchPayload = (
-  session: Session,
-  {
-    query,
-    offset,
-    priceRange,
-    ratingRange,
-  }: {
-    readonly query: string
-    readonly offset: number
-    readonly priceRange: Option.Option<readonly [number, number]>
-    readonly ratingRange: Option.Option<readonly [number, number]>
-  },
-) => {
-  const location = session.location
-  return {
-    debug: false,
-    enableDidYouMean: false,
-    enableDuplicateFiltering: false,
-    enableQuerySyntax: false,
-    facetOptions: { freezeFacetOrder: true },
-    filterField: "@baseid",
-    filterFieldRange: 10,
-    lowerCaseOperators: true,
-    partialMatch: true,
-    partialMatchKeywords: 2,
-    partialMatchThreshold: "30%",
-    questionMark: true,
-    enableWordCompletion: true,
-    firstResult: offset,
-    isGuestUser: true,
-    numberOfResults: "36",
-    sortCriteria: "relevancy",
-    analytics: { trackingId: location.website },
-    aq: `@availableinregions==(${location.lowerRegion}) AND @price_${location.code} > 0 AND @isactive==true AND @batchcountry==(${location.website})`,
-    context: session.location.searchContext,
-    searchHub: "PRODUCT_SEARCH",
-    cq: `@source==(PRODUCT_STREAM_${location.website})`,
-    facets: [
-      {
-        facetId: `@price_${location.code}`,
-        field: `price_${location.code}`,
-        type: "numericalRange",
-        injectionDepth: 1000,
-        filterFacetCount: true,
-        preventAutoSelect: false,
-        currentValues: Option.match(priceRange, {
-          onNone: () => [],
-          onSome: ([start, end]) => [
-            {
-              preventAutoSelect: false,
-              state: "selected",
-              end,
-              start,
-            },
-          ],
-        }),
-        numberOfValues: 1,
-        freezeCurrentValues: false,
-        generateAutomaticRanges: true,
-        rangeAlgorithm: "even",
-      },
-      {
-        facetId: "@rating",
-        field: "rating",
-        type: "numericalRange",
-        injectionDepth: 1000,
-        filterFacetCount: true,
-        preventAutoSelect: false,
-        currentValues: Option.match(ratingRange, {
-          onNone: () => [],
-          onSome: ([start, end]) => [
-            {
-              preventAutoSelect: false,
-              endInclusive: true,
-              state: "selected",
-              end,
-              start,
-            },
-          ],
-        }),
-        numberOfValues: 1,
-        freezeCurrentValues: false,
-      },
-    ],
-    groupBy: [
-      {
-        constantQueryOverride: `@source==(PRODUCT_STREAM_${location.website})`,
-        field: `@price_${location.code}`,
-        generateAutomaticRanges: true,
-        maximumNumberOfValues: 1,
-        advancedQueryOverride: "@uri",
-        queryOverride: query,
-      },
-    ],
-    fieldsToInclude: [
-      "source",
-      "thumbnailimageurl",
-      "supercategoriescode",
-      "validityscore",
-      "supercategoriesurl",
-      "supercategories",
-      "ratingcount",
-      "brandiconurl",
-      "transactionid",
-      "title",
-      "date",
-      "objecttype",
-      "productdimensiondepth",
-      "fsc",
-      "currency",
-      "moreoptions",
-      "colorcount",
-      "trustedseller",
-      "colornames",
-      `price_${location.code}`,
-      "rowid",
-      "rating",
-      "size",
-      "stockstatus",
-      "forhire",
-      "orderingid",
-      "baseproduct",
-      "bestseller",
-      "productroutingurl",
-      "brandcode",
-      "categories",
-      "productdimensionwidth",
-      "productdimensionheight",
-      "colorhexcodes",
-      "brandname",
-      "name",
-      "itemnumber",
-      "url",
-      "baseid",
-      "newarrival",
-      "imageurl",
-      "categoryiconurls",
-      "uri",
-      "availability",
-      "code",
-      "basicbundle",
-      "price",
-      `productRanges_${location.code}`,
-      "selectedcolorhexcode",
-      "description",
-      "keysellingpoints",
-      "brandurl",
-      "sizecount",
-      "timecount",
-      "weightcount",
-      "variantcount",
-      "volumncount",
-      `productRanges_${location.lowerRegion}`,
-      "stockindicator",
-      "productcount",
-      "familycolourname",
-      "unitofprice",
-      `storeattributes_${location.code}`,
-      "bundleproductreferences",
-      "isactive",
-      "sellericonurl",
-      "agerestricted",
-      "bundleaction",
-      "sellername",
-      "tintscount",
-      "tints",
-      "basecolor",
-      "volume",
-      `cprice_${location.code}`,
-      "comparisonunit",
-      "comparisonunitofmeasure",
-      "comparisonunitofmeasurecode",
-      "promotionalcampaign",
-      "promotionalcampaignstart",
-      "promotionalcampaignend",
-      "defaultofferid",
-      "isdeliveryincluded",
-    ],
-    context_platform: "Web",
-    context_role: "retail",
-    context_website: location.website,
-    cu: location.httpHeaders.currency,
-    de: "UTF-8",
-    context_region: location.state,
-    context_state: location.state,
-    context_store: location.code,
-    pipeline: "Variant_Product",
-    q: query,
-  }
-}
+const searchPageSize = 36
+
+const decodeSearchPage = Schema.decodeUnknownEffect(SearchPageData)
+const decodeProductInfo = Schema.decodeUnknownEffect(ProductInfo)
+const decodePriceInfo = Schema.decodeUnknownEffect(PriceInfo)
+const decodeFulfillmentInfo = Schema.decodeUnknownEffect(FulfillmentInfo)
+const decodeItemLocations = Schema.decodeUnknownEffect(
+  Schema.Array(ItemLocations),
+)

@@ -4,9 +4,11 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 
-export class CurrentSession extends Context.Service<CurrentSession, Session>()(
-  "domain/Bunnings/CurrentSession",
-) {}
+/** The store the client prices and stocks everything for. */
+export class CurrentLocation extends Context.Service<
+  CurrentLocation,
+  SessionLocation | SessionUnsetLocation
+>()("domain/Bunnings/CurrentLocation") {}
 
 export interface Site {
   readonly website: string
@@ -54,28 +56,8 @@ export class SessionLocation extends Schema.TaggedClass<SessionLocation>(
     })
   }
 
-  get lowerRegion() {
-    return this.region.toLowerCase()
-  }
-
   get site() {
     return siteFor(this.website)
-  }
-
-  httpHeaders = {
-    locationcode: this.code,
-    "x-region": this.region,
-    country: this.website,
-    currency: this.site.currency,
-    locale: this.site.locale,
-  }
-
-  searchContext = {
-    city: this.city,
-    country: this.country,
-    region: this.region,
-    state: this.state,
-    website: this.website,
   }
 }
 
@@ -96,23 +78,8 @@ export class SessionUnsetLocation extends Schema.TaggedClass<SessionUnsetLocatio
     state: "NI",
   })
 
-  get lowerRegion() {
-    return this.region.toLowerCase()
-  }
-
   get site() {
     return siteFor(this.website)
-  }
-
-  httpHeaders = {
-    country: this.website,
-    currency: this.site.currency,
-    locale: this.site.locale,
-  }
-
-  searchContext = {
-    country: this.country,
-    website: this.website,
   }
 }
 
@@ -143,26 +110,6 @@ const decodeTokenFragment = Schema.decodeEffect(
   ),
 )
 
-export class Session extends Schema.Class<Session>("domain/Bunnings/Session")({
-  id: Schema.String,
-  token: SessionToken,
-  location: Schema.Union([SessionLocation, SessionUnsetLocation]),
-}) {
-  get expired() {
-    return this.token.expires.pipe(
-      DateTime.subtract({ hours: 1 }),
-      DateTime.isPastUnsafe,
-    )
-  }
-
-  withLocation(location: SessionLocation) {
-    return new Session({
-      ...this,
-      location,
-    })
-  }
-}
-
 const ImageUrl = Schema.optional(Schema.String).pipe(
   Schema.decodeTo(Schema.String, {
     decode: SchemaGetter.withDefault(
@@ -181,7 +128,7 @@ export class SearchResult extends Schema.Class<SearchResult>("SearchResult")({
   thumbnailimageurl: ImageUrl,
   isactive: Schema.String,
   ratingcount: NumberOrZero,
-  permanentid: Schema.String,
+  itemnumber: Schema.String,
   title: Schema.String,
   productroutingurl: Schema.String,
   rating: NumberOrZero,
@@ -189,13 +136,12 @@ export class SearchResult extends Schema.Class<SearchResult>("SearchResult")({
   name: Schema.String,
   price: Schema.Number,
   imageurl: ImageUrl,
-  uri: Schema.String,
 }) {
   toBaseInfo(site: Site) {
     return new ProductBaseInfo({
-      id: this.permanentid,
+      id: this.itemnumber,
       url: site.origin + this.productroutingurl,
-      title: this.title,
+      title: this.title.trim(),
       images: [
         new ImageElement({
           url: this.imageurl,
@@ -251,14 +197,6 @@ export class Facet extends Schema.Class<Facet>("Facet")({
   values: Schema.Array(FacetValue),
 }) {}
 
-export class SearchResponseDataRaw extends Schema.Class<SearchResponseDataRaw>(
-  "SearchResponseDataRaw",
-)({
-  totalCount: Schema.Number,
-  facets: Schema.Array(Facet),
-  results: Schema.Array(SearchResultWrap),
-}) {}
-
 export class SearchResponseData extends Schema.Class<SearchResponseData>(
   "SearchResponseData",
 )({
@@ -267,44 +205,84 @@ export class SearchResponseData extends Schema.Class<SearchResponseData>(
   results: Schema.Array(ProductBaseInfo),
 }) {}
 
-export const SearchResponseDataRemapped = Schema.Json.pipe(
-  Schema.decodeTo(SearchResponseDataRaw, {
-    decode: SchemaGetter.transformEffect((data: any) =>
-      CurrentSession.useSync((session) => ({
-        totalCount: data.totalCount,
-        facets: data.facets.map((facet: any) => ({
-          ...facet,
-          facetId: facet.facetId.replace(`_${session.location.code}`, ""),
-        })),
-        results: data.results.map((result: any) => ({
-          raw: {
-            ...result.raw,
-            price: result.raw[`price_${session.location.code}`],
-          },
-        })),
-      })),
-    ),
-    encode: SchemaGetter.passthrough(),
-  }),
-  Schema.decodeTo(SearchResponseData, {
-    decode: SchemaGetter.transformEffect((fromA) =>
-      CurrentSession.useSync(
-        (session) =>
-          new SearchResponseData({
-            ...fromA,
-            results: fromA.results.map((_) =>
-              _.raw.toBaseInfo(session.location.site),
-            ),
-          }),
-      ),
-    ),
-    encode: SchemaGetter.forbidden(() => "Decode only"),
-  }),
-)
-
-export const SearchResponse = Schema.Struct({
-  data: SearchResponseDataRemapped,
+// The search page lists facets of every kind. Only the numeric ones have a
+// start and end.
+const SearchPageFacet = Schema.Struct({
+  facetId: Schema.String,
+  values: Schema.Array(
+    Schema.Struct({
+      start: Schema.optional(Schema.Number),
+      end: Schema.optional(Schema.Number),
+    }),
+  ),
 })
+
+export class SearchPageData extends Schema.Class<SearchPageData>(
+  "SearchPageData",
+)({
+  totalCount: Schema.Number,
+  facets: Schema.Array(SearchPageFacet),
+  results: Schema.Array(SearchResultWrap),
+}) {
+  toResponse(site: Site) {
+    return new SearchResponseData({
+      totalCount: this.totalCount,
+      facets: this.priceFacet,
+      results: this.results.map((_) => _.raw.toBaseInfo(site)),
+    })
+  }
+
+  // The price facet comes in buckets. Merge them into the one range the
+  // client shows.
+  get priceFacet(): Array<Facet> {
+    const ranges = (
+      this.facets.find((_) => _.facetId === "@price")?.values ?? []
+    ).flatMap(({ start, end }) =>
+      start === undefined || end === undefined ? [] : [{ start, end }],
+    )
+    if (ranges.length === 0) return []
+    return [
+      new Facet({
+        facetId: "@price",
+        values: [
+          new FacetValue({
+            start: Math.min(...ranges.map((_) => _.start)),
+            end: Math.max(...ranges.map((_) => _.end)),
+            endInclusive: false,
+          }),
+        ],
+      }),
+    ]
+  }
+}
+
+// The data behind a server rendered page on the Bunnings website, as served
+// from /_next/data. Each piece of the page is one cached query.
+export class PageData extends Schema.Class<PageData>("PageData")({
+  pageProps: Schema.Struct({
+    __N_REDIRECT: Schema.optional(Schema.String),
+    dehydratedState: Schema.optional(
+      Schema.Struct({
+        queries: Schema.Array(
+          Schema.Struct({
+            queryKey: Schema.Array(Schema.Unknown),
+            state: Schema.Struct({ data: Schema.Unknown }),
+          }),
+        ),
+      }),
+    ),
+  }),
+}) {
+  get redirect() {
+    return this.pageProps.__N_REDIRECT
+  }
+
+  query(name: string) {
+    return this.pageProps.dehydratedState?.queries.find((query) =>
+      query.queryKey.includes(name),
+    )?.state.data
+  }
+}
 
 export class GuideDocument extends Schema.Class<GuideDocument>("GuideDocument")(
   {
@@ -509,12 +487,6 @@ const specification = (name: string, value: string): Specification => {
   return { name: name.trim(), value }
 }
 
-export class ProductResponse extends Schema.Class<ProductResponse>(
-  "ProductResponse",
-)({
-  data: ProductInfo,
-}) {}
-
 export class PriceInfo extends Schema.Class<PriceInfo>("PriceInfo")({
   currencyIso: Schema.String,
   formattedValue: Schema.String,
@@ -522,12 +494,6 @@ export class PriceInfo extends Schema.Class<PriceInfo>("PriceInfo")({
   priceType: Schema.String,
   value: Schema.Number,
 }) {}
-
-export class PriceResponse extends Schema.Class<PriceResponse>("PriceResponse")(
-  {
-    data: PriceInfo,
-  },
-) {}
 
 export class ProductPriceInfo extends Schema.Class<ProductPriceInfo>(
   "ProductPriceInfo",
@@ -654,12 +620,6 @@ export class FulfillmentInfo extends Schema.Class<FulfillmentInfo>(
   poa: Schema.Boolean,
 }) {}
 
-export class FulfillmentResponse extends Schema.Class<FulfillmentResponse>(
-  "FulfillmentResponse",
-)({
-  data: FulfillmentInfo,
-}) {}
-
 // item location
 
 export class InStoreLocation extends Schema.Class<InStoreLocation>(
@@ -675,12 +635,6 @@ export class ItemLocations extends Schema.Class<ItemLocations>("ItemLocations")(
     inStoreLocations: Schema.Array(InStoreLocation),
   },
 ) {}
-
-export class ItemLocationResponse extends Schema.Class<ItemLocationResponse>(
-  "ItemLocationResponse",
-)({
-  data: Schema.Array(ItemLocations),
-}) {}
 
 export class FulfillmentInfoWithLocation extends Schema.Class<FulfillmentInfoWithLocation>(
   "FulfillmentInfoWithLocation",

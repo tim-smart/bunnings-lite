@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test"
-import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -7,11 +6,8 @@ import * as Stream from "effect/Stream"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { Bunnings } from "../server/src/Bunnings.ts"
 import {
-  CurrentSession,
-  Session,
+  CurrentLocation,
   SessionLocation,
-  SessionToken,
-  SessionUnsetLocation,
 } from "../server/src/domain/Bunnings.ts"
 
 const stores = {
@@ -51,13 +47,26 @@ const storeJson = (website: keyof typeof stores) => ({
   urlRegion: "region",
 })
 
-// Mimics the Bunnings API: the stores endpoint only searches the country in
-// the `country` header, and search prices are keyed by the store code.
+// Mimics the Bunnings API and website: the stores endpoint only searches the
+// country in the `country` header, and search runs on the store's own site.
 const fakeApi = (requests: Array<Record<string, string>>) =>
   HttpClient.make((request, url) => {
-    requests.push({ path: url.pathname, ...request.headers })
+    requests.push({ host: url.host, path: url.pathname, ...request.headers })
     let body: unknown
-    if (url.pathname === "/v1/stores") {
+    if (url.host === "authorisation.api.bunnings.co.nz") {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(null, {
+            status: 302,
+            headers: {
+              location:
+                "https://www.bunnings.co.nz/static/guest.html#access_token=t&expires_in=86400",
+            },
+          }),
+        ),
+      )
+    } else if (url.pathname === "/v1/stores") {
       const website = request.headers.country as keyof typeof stores
       // Without coordinates, every store in the country is listed.
       const nearby = !url.searchParams.has("longitude")
@@ -87,25 +96,42 @@ const fakeApi = (requests: Array<Record<string, string>>) =>
           : {
               statusDetails: { state: "FAILURE", errorCode: "BUS-4455" },
             }
-    } else if (url.pathname === "/v1/coveo/search") {
+    } else if (url.pathname === "/") {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(`<script>{"buildId":"build1"}</script>`),
+        ),
+      )
+    } else if (url.pathname === "/_next/data/build1/search/products.json") {
       body = {
-        data: {
-          totalCount: 1,
-          facets: [],
-          results: [
-            {
-              raw: {
-                isactive: "true",
-                permanentid: "0492161",
-                title: "Claw Hammer",
-                productroutingurl: "/claw-hammer_p0492161",
-                size: 1,
-                name: "Claw Hammer",
-                uri: "uri",
-                [`price_${request.headers.locationcode}`]: 9.98,
+        pageProps: {
+          dehydratedState: {
+            queries: [
+              {
+                queryKey: ["server-prefetch", "coveo-search"],
+                state: {
+                  data: {
+                    totalCount: 1,
+                    facets: [],
+                    results: [
+                      {
+                        raw: {
+                          isactive: "true",
+                          itemnumber: "0492161",
+                          title: "Claw Hammer",
+                          productroutingurl: "/claw-hammer_p0492161",
+                          size: 1,
+                          name: "Claw Hammer",
+                          price: 9.98,
+                        },
+                      },
+                    ],
+                  },
+                },
               },
-            },
-          ],
+            ],
+          },
         },
       }
     }
@@ -121,18 +147,7 @@ const nearbyStoreSearch = (coords: {
   const requests: Array<Record<string, string>> = []
   return Effect.gen(function* () {
     const bunnings = yield* Bunnings
-    const unset = new Session({
-      id: "s1",
-      token: new SessionToken({
-        token: "t",
-        expires: DateTime.makeUnsafe(Date.now() + 86_400_000),
-      }),
-      location: SessionUnsetLocation.default,
-    })
-    const found = yield* Stream.runCollect(bunnings.stores(coords)).pipe(
-      Effect.provideService(CurrentSession, unset),
-    )
-    const session = unset.withLocation(SessionLocation.fromStore(found[0]))
+    const found = yield* Stream.runCollect(bunnings.stores(coords))
     const results = yield* bunnings
       .search({
         query: "hammer",
@@ -140,11 +155,16 @@ const nearbyStoreSearch = (coords: {
         priceRange: Option.none(),
         ratingRange: Option.none(),
       })
-      .pipe(Effect.provideService(CurrentSession, session))
+      .pipe(
+        Effect.provideService(
+          CurrentLocation,
+          SessionLocation.fromStore(found[0]),
+        ),
+      )
     return {
       stores: found.map((store) => store.displayName),
       results: results.results.map(({ url, price }) => ({ url, price })),
-      searchHeaders: requests.find((_) => _.path === "/v1/coveo/search"),
+      search: requests.find((_) => _.path.endsWith("/search/products.json")),
     }
   }).pipe(
     Effect.provide(
@@ -165,11 +185,9 @@ test("sites: New Zealand store search uses bunnings.co.nz", async () => {
   expect(result.results).toEqual([
     { url: "https://www.bunnings.co.nz/claw-hammer_p0492161", price: 9.98 },
   ])
-  expect(result.searchHeaders).toMatchObject({
-    country: "NZ",
-    currency: "NZD",
-    locale: "en_NZ",
-    locationcode: "9518",
+  expect(result.search).toMatchObject({
+    host: "www.bunnings.co.nz",
+    cookie: "storeId=9518; regionCode=NI_Zone_1",
   })
 })
 
@@ -182,11 +200,9 @@ test("sites: Australian store search uses bunnings.com.au", async () => {
   expect(result.results).toEqual([
     { url: "https://www.bunnings.com.au/claw-hammer_p0492161", price: 9.98 },
   ])
-  expect(result.searchHeaders).toMatchObject({
-    country: "AU",
-    currency: "AUD",
-    locale: "en_AU",
-    locationcode: "7373",
+  expect(result.search).toMatchObject({
+    host: "www.bunnings.com.au",
+    cookie: "storeId=7373; regionCode=NSWMetro",
   })
 })
 
@@ -196,17 +212,6 @@ test("sites: all stores lists both countries without a location", async () => {
     const bunnings = yield* Bunnings
     return yield* Stream.runCollect(bunnings.allStores)
   }).pipe(
-    Effect.provideService(
-      CurrentSession,
-      new Session({
-        id: "s1",
-        token: new SessionToken({
-          token: "t",
-          expires: DateTime.makeUnsafe(Date.now() + 86_400_000),
-        }),
-        location: SessionUnsetLocation.default,
-      }),
-    ),
     Effect.provide(
       Layer.effect(Bunnings, Bunnings.make).pipe(
         Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeApi(requests))),
@@ -218,5 +223,7 @@ test("sites: all stores lists both countries without a location", async () => {
     "Grey Lynn",
     "Rozelle",
   ])
-  expect(requests.map((_) => _.country)).toEqual(["NZ", "AU"])
+  expect(
+    requests.filter((_) => _.path === "/v1/stores").map((_) => _.country),
+  ).toEqual(["NZ", "AU"])
 })

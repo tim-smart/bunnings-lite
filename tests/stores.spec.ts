@@ -46,7 +46,8 @@ type Location = { code: string; city: string; website: string }
 
 async function mockRpc(page: Page) {
   const calls = {
-    logins: [] as Array<Location | null>,
+    // The store each request carried, if any
+    locations: [] as Array<Location | null>,
     nearby: [] as Array<{ latitude: number; longitude: number }>,
     allStores: 0,
   }
@@ -72,22 +73,11 @@ async function mockRpc(page: Page) {
             continue
           }
           if (msg._tag !== "Request") continue
-          if (msg.tag === "login") {
-            const location = msg.payload.location
-            calls.logins.push(location._tag === "Some" ? location.value : null)
-            reply(msg.id, {
-              id: "s1",
-              token: { expires: Date.now() + 86_400_000, token: "t" },
-              location: {
-                _tag: "Unset",
-                country: "New Zealand",
-                website: "NZ",
-                code: "9489",
-                region: "NI_Zone_9",
-                state: "NI",
-              },
-            })
-          } else if (msg.tag === "stores") {
+          const header = (msg.headers as Array<[string, string]>).find(
+            ([key]) => key === "store-location",
+          )
+          calls.locations.push(header ? JSON.parse(header[1]) : null)
+          if (msg.tag === "stores") {
             calls.nearby.push(msg.payload)
             reply(msg.id, null, [greyLynn])
           } else if (msg.tag === "allStores") {
@@ -99,6 +89,20 @@ async function mockRpc(page: Page) {
     })
   })
   return calls
+}
+
+// Picking a store sends nothing by itself: the calls after it carry it.
+const searchCarriesStore = async (
+  page: Page,
+  calls: Awaited<ReturnType<typeof mockRpc>>,
+  location: Partial<Location> & { code: string },
+) => {
+  // The picker shows the store before it is saved
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("currentLocation")))
+    .toContain(`"code":"${location.code}"`)
+  await page.goto("/?query=drill")
+  await expect.poll(() => calls.locations.at(-1)).toMatchObject(location)
 }
 
 const failures = {
@@ -152,9 +156,11 @@ for (const [reason, script] of Object.entries(failures)) {
     await expect(
       page.getByRole("combobox").locator("option:checked"),
     ).toHaveText("Rozelle")
-    await expect
-      .poll(() => calls.logins.at(-1))
-      .toMatchObject({ code: "7373", city: "Rozelle", website: "AU" })
+    await searchCarriesStore(page, calls, {
+      code: "7373",
+      city: "Rozelle",
+      website: "AU",
+    })
     expect(calls.nearby).toEqual([])
     expect(calls.allStores).toBe(1)
   })
@@ -175,9 +181,11 @@ test("stores: nearby stores come from the browser location", async ({
     "Grey Lynn",
   )
   expect(calls.nearby).toEqual([{ latitude: -36.85, longitude: 174.76 }])
-  await expect
-    .poll(() => calls.logins.at(-1))
-    .toMatchObject({ code: "9518", city: "Grey Lynn", website: "NZ" })
+  await searchCarriesStore(page, calls, {
+    code: "9518",
+    city: "Grey Lynn",
+    website: "NZ",
+  })
   expect(calls.allStores).toBe(0)
 })
 
@@ -197,9 +205,7 @@ test("stores: the keyboard picks a nearby store", async ({ page }) => {
 
   await expect(picker).toHaveValue("9518")
   await expect(picker).toBeFocused()
-  await expect
-    .poll(() => calls.logins.at(-1))
-    .toMatchObject({ code: "9518", city: "Grey Lynn" })
+  await searchCarriesStore(page, calls, { code: "9518", city: "Grey Lynn" })
 })
 
 test.describe("on a touch device", () => {
@@ -222,9 +228,7 @@ test.describe("on a touch device", () => {
 
     await expect(picker).toHaveValue("9518")
     await expect(picker).toBeFocused()
-    await expect
-      .poll(() => calls.logins.at(-1))
-      .toMatchObject({ code: "9518", city: "Grey Lynn" })
+    await searchCarriesStore(page, calls, { code: "9518", city: "Grey Lynn" })
   })
 })
 
