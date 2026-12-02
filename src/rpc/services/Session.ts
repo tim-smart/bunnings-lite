@@ -43,7 +43,19 @@ export class Session extends Context.Service<
       return {
         location: store.get,
         setLocation: store.set,
-        use: (f) => Effect.mapError(f(client), toApiError),
+        // The server sends handler defects in a request-scoped Exit. Queries
+        // need a typed failure to render their error state.
+        use: (f) =>
+          f(client).pipe(
+            Effect.mapError(toApiError),
+            Effect.catchDefect(() =>
+              Effect.fail(
+                new ApiError({
+                  message: "The request to Bunnings Lite failed.",
+                }),
+              ),
+            ),
+          ),
         stream: (f) => Stream.mapError(f(client), toApiError),
       }
     }),
