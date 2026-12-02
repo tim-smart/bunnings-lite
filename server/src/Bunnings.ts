@@ -1,3 +1,4 @@
+import { makePageClient } from "./PageClient.ts"
 import { RateLimiter } from "effect/persistence"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
@@ -55,15 +56,10 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
     const defaultClient = yield* HttpClient.HttpClient
 
     // A search and its cards share the upstream site's request budget.
-    const pageClient = HttpClient.withRateLimiter(defaultClient, {
-      limiter: yield* RateLimiter.RateLimiter,
-      key: (request) => new URL(request.url).origin,
-      limit: 4,
-      window: "1 second",
-      algorithm: "token-bucket",
-      times: 1,
-      failsWith: "HttpClientError",
-    })
+    const pageClient = makePageClient(
+      defaultClient,
+      yield* RateLimiter.RateLimiter,
+    )
 
     // Replays the site's hidden iframe OAuth implicit flow. The redirect chain
     // sets cookies on each hop, and the token arrives in the fragment of the
