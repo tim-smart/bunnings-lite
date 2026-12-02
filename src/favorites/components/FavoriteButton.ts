@@ -65,10 +65,14 @@ export const FavoriteButtonNoDeps = Html.component({
         props: { pressed: isFavorite },
         onToggle: () => toggled,
       })
-        .attr("type", "button")
-        .attr("aria-label", "Toggle favorite")
+        .attrs({
+          type: "button",
+          "aria-label": "Toggle favorite",
+        })
         .class(
-          "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-card/90 transition-[background-color,transform] hover:bg-muted active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full",
+          "bg-card/90 transition-[background-color,transform] hover:bg-muted",
+          "active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         )
         .children(
           Icon(h, "star", {
@@ -80,7 +84,7 @@ export const FavoriteButtonNoDeps = Html.component({
         )
     }
     return h.button
-      .attr("type", "button")
+      .attrs({ type: "button" })
       .class(
         buttonClass({
           variant: "outline",
