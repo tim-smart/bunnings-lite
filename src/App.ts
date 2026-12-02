@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema, Stream } from "effect"
-import { Command, Component, Head, Router, UiSchema } from "@effect/ui"
-import { Html, HtmlHead } from "@effect/ui/html"
+import { Command, Component, Head, Router, UiSchema } from "effect/ui"
+import { Html, HtmlHead } from "effect/ui/html"
 import { Reload } from "./browser/services/Reload.ts"
 import { buttonClass } from "./design/classes.ts"
 import { AppRoute } from "./routes.ts"

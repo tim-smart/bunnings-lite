@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from "effect"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { KnownProducts } from "../../product/services/KnownProducts.ts"
 import { ApiError } from "../../rpc/domain/ApiError.ts"
 import { SessionTag } from "../../rpc/domain/SessionTag.ts"

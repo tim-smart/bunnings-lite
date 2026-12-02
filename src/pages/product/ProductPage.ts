@@ -1,7 +1,7 @@
 import { DateTime, Effect, Layer, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { Command, Component, Head, Router, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Head, Router, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type {
   ProductReview,
   ReviewStats,

@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { ProductBaseInfo } from "../../../server/src/domain/Bunnings.ts"
 import { cardClass } from "../../design/classes.ts"
 import { StarRating } from "../../design/starRating.ts"

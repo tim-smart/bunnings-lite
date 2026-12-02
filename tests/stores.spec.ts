@@ -249,34 +249,31 @@ test("stores: the store search is modal", async ({ page }) => {
   const last = drawer.getByRole("button", { name: /Rozelle/ })
   await expect(search).toBeFocused()
   // The sheet places focus again on its first frame: keys wait for it
-  await expect(drawer.locator(".drawer-popup")).not.toHaveAttribute(
-    "data-starting-style",
-  )
+  await expect(drawer).not.toHaveAttribute("data-starting-style")
   await expect(last).toBeInViewport()
 
-  // What is behind the drawer is hidden from assistive technology
+  // What is behind the drawer is inert, so hidden from assistive technology.
+  // Playwright's role queries still match inert elements, so check for it.
   for (const behind of [
     page.getByRole("combobox", { name: "Your store" }),
     page.getByRole("searchbox", { name: "Search for products" }),
     page.getByRole("button", { name: "Sync settings" }),
   ]) {
-    await expect(behind).toHaveCount(0)
+    expect(await behind.evaluate((el) => el.closest("[inert]") !== null)).toBe(
+      true,
+    )
   }
 
-  // Tab moves through the drawer, and past its end leaves the page rather
-  // than reaching what is behind
+  // Tab moves through the drawer and wraps at either end, so focus never
+  // leaves it
   await page.keyboard.press("Tab")
   await expect(first).toBeFocused()
   await page.keyboard.press("Tab")
   await expect(last).toBeFocused()
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press("Tab")
-    const behind = await page.evaluate(() => {
-      const active = document.activeElement
-      return active !== document.body && active?.closest("dialog") === null
-    })
-    expect(behind).toBe(false)
-  }
+  await page.keyboard.press("Tab")
+  await expect(search).toBeFocused()
+  await page.keyboard.press("Shift+Tab")
+  await expect(last).toBeFocused()
 
   await page.keyboard.press("Escape")
   await expect(drawer).toBeHidden()

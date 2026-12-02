@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import type { View } from "@effect/ui"
-import { Scene } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import type { View } from "effect/ui"
+import { Scene } from "effect/ui/testing"
 import {
   Facet,
   FacetValue,

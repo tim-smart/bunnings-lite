@@ -1,4 +1,4 @@
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Icon } from "./icons"
 
 /** Five stars, filled up to `rating`, with a half star for a fraction. */
