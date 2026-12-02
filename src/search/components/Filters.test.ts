@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { Router } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Router } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import type { SearchRoute } from "../../routes.ts"
 import { Filters, FiltersMessage } from "./Filters.ts"
 

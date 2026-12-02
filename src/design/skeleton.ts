@@ -1,4 +1,4 @@
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { skeletonClass } from "./classes"
 
 /** A grey block standing in for content that is loading. */

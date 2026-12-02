@@ -163,7 +163,7 @@ body {
   }
 }
 
-/* The rating filter: ui-kit's Slider, with a thumb at each end of the
+/* The rating filter: the kit's Slider, with a thumb at each end of the
    range. The kit places each thumb at `--slider-thumb-position` along the
    track, and puts a hidden range input inside it for focus and the keys. */
 @layer components {
@@ -365,7 +365,7 @@ body {
 }
 
 /*
- * The bottom sheet, drawn by ui-kit's Drawer (see design/drawer.ts). It
+ * The bottom sheet, drawn by the kit's Drawer (see design/drawer.ts). It
  * slides up from `data-starting-style` and back down to `data-ending-style`,
  * and follows a swipe through `--drawer-swipe-movement-y`. The kit keeps it
  * on the screen until these transitions end.

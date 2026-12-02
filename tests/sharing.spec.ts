@@ -101,9 +101,8 @@ test("an invite that arrives over an open drawer takes its place", async ({
   // places focus again on its first frame, once its starting style is gone.
   // A key pressed before then could have its focus moved back.
   const opened = async () => {
-    const popup = prompt.locator(".drawer-popup")
-    await expect(popup).toBeVisible()
-    await expect(popup).not.toHaveAttribute("data-starting-style")
+    await expect(prompt).toBeVisible()
+    await expect(prompt).not.toHaveAttribute("data-starting-style")
   }
   // An installed app gets a new link as a fragment change in its window
   const arrive = (invite: URL) =>
@@ -127,9 +126,7 @@ test("an invite that arrives over an open drawer takes its place", async ({
   ]
   for (const { drawer, open } of drawers) {
     await open()
-    await expect(
-      page.getByRole("dialog", { name: drawer }).locator(".drawer-popup"),
-    ).toBeVisible()
+    await expect(page.getByRole("dialog", { name: drawer })).toBeVisible()
 
     await arrive(link)
     await opened()

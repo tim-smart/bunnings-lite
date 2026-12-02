@@ -22,9 +22,9 @@ const frames = (page: Page, ms = 900) =>
         const seen: Array<Frame> = []
         const start = performance.now()
         const tick = () => {
-          // The dialog can be in the document a frame before its popover
+          // The portal can be in the document a frame before its popover
           // is shown: until then it is `display: none` and has no position
-          const dialog = document.querySelector("dialog")
+          const dialog = document.querySelector("[data-dialog-portal]")
           if (dialog !== null && getComputedStyle(dialog).display !== "none") {
             const backdrop = dialog.querySelector(".drawer-backdrop")!
             const panel = dialog.querySelector(".drawer-popup")!
@@ -54,8 +54,9 @@ const settled = (page: Page) =>
     .poll(() =>
       page.evaluate(
         () =>
-          document.querySelector("dialog")?.getAnimations({ subtree: true })
-            .length ?? 0,
+          document
+            .querySelector("[data-dialog-portal]")
+            ?.getAnimations({ subtree: true }).length ?? 0,
       ),
     )
     .toBe(0)
@@ -81,9 +82,9 @@ async function openSettings(page: Page, by: "mouse" | "keyboard" = "mouse") {
     await trigger.focus()
     await page.keyboard.press("Enter")
   }
+  // The sheet itself is the dialog, inside an empty box in the top layer
   const drawer = page.getByRole("dialog", { name: "Sync settings" })
-  // The dialog is an empty box in the top layer, around the sheet
-  const sheet = drawer.locator(".drawer-popup")
+  const sheet = drawer
   await expect(sheet).toBeVisible()
   const opening = await recording
   await settled(page)
@@ -138,7 +139,7 @@ test("drawer: slides away when it is closed, and gives the page back at once", a
   expect(rising(tops)).toBe(true)
   expect(rising(closing.map((frame) => -frame.backdropOpacity))).toBe(true)
   // Where the Tab left it, once the sheet has gone
-  await expect(page.locator("dialog")).toHaveCount(0)
+  await expect(page.locator("[data-dialog-portal]")).toHaveCount(0)
   await expect(search).toBeFocused()
 })
 
@@ -191,7 +192,7 @@ test("drawer: the page behind doesn't scroll", async ({ page }) => {
   expect(await page.evaluate(() => scrollY)).toBe(0)
 
   await page.keyboard.press("Escape")
-  await expect(page.locator("dialog")).toHaveCount(0)
+  await expect(page.locator("[data-dialog-portal]")).toHaveCount(0)
   await page.mouse.wheel(0, 400)
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
 })
@@ -223,7 +224,7 @@ test("drawer: dragging its handle down closes it, and a short drag settles back"
   await page.mouse.move(x, y + height * 0.6, { steps: 10 })
   await page.waitForTimeout(300)
   await page.mouse.up()
-  await expect(page.locator("dialog")).toHaveCount(0)
+  await expect(page.locator("[data-dialog-portal]")).toHaveCount(0)
 })
 
 test("drawer: fades without moving when motion is reduced", async ({
@@ -243,5 +244,5 @@ test("drawer: fades without moving when motion is reduced", async ({
   await page.keyboard.press("Escape")
   const closing = await recording
   expect(closing.every((frame) => frame.panelTop === rest)).toBe(true)
-  await expect(page.locator("dialog")).toHaveCount(0)
+  await expect(page.locator("[data-dialog-portal]")).toHaveCount(0)
 })

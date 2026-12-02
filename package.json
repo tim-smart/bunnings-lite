@@ -13,20 +13,18 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@effect/platform-browser": "^4.1.6",
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@e0b7cec",
-    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@e0b7cec",
+    "@effect/platform-browser": "^4.2.0",
     "clsx": "^2.1.1",
-    "effect": "^4.1.6",
+    "effect": "^4.2.0",
     "tailwind-merge": "^3.6.0",
     "workbox-precaching": "^7.4.0",
     "workbox-routing": "^7.4.0"
   },
   "devDependencies": {
-    "@effect/platform-node": "^4.1.6",
+    "@effect/platform-node": "^4.2.0",
     "@effect/tsgo": "0.73.2",
-    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@e0b7cec",
-    "@effect/vitest": "^4.1.6",
+    "@effect/ui-devtools": "^4.2.0",
+    "@effect/vitest": "^4.2.0",
     "@playwright/test": "1.59.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.3",

@@ -1,5 +1,5 @@
 import { Effect, Option, Stream } from "effect"
-import { type Query, Subscription } from "@effect/ui"
+import { type Query, Subscription } from "effect/ui"
 import { AsyncResult } from "effect/reactivity"
 import { Viewport } from "./services/Viewport.ts"
 

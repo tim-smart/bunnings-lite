@@ -9,8 +9,8 @@ import {
   Subscription,
   UiSchema,
   UiStruct,
-} from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+} from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { SessionLocation } from "../server/src/domain/Bunnings.ts"
 import { buttonClass, inputClass } from "./design/classes.ts"
 import { Icon } from "./design/icons.ts"

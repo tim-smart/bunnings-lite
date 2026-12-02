@@ -51,7 +51,7 @@
           "processEnvInEffect": "error",
           "schemaClassMissingBrand": "off",
           "schemaNumber": "off",
-          // The client is built on @effect/ui, which is experimental throughout
+          // The client is built on effect/ui, which is unstable throughout
           "experimentalApiUsage": "off",
           "unstableApiUsage": "off"
         }

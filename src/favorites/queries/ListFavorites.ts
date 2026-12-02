@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema, Stream } from "effect"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { ProductBaseInfo } from "../../../server/src/domain/Bunnings.ts"
 import { KnownProducts } from "../../product/services/KnownProducts.ts"
 import { Favorites } from "../services/Favorites.ts"

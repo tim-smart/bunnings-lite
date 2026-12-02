@@ -1,11 +1,11 @@
 # bunnings-lite
 
-A lightweight Bunnings client built on `@effect/ui`: product search with
+A lightweight Bunnings client built on `effect/ui`: product search with
 filters, product pages, a store picker, and favourites that sync between
 devices through an encrypted event log.
 
-The client is a client-rendered SPA built on the experimental `@effect/ui`
-package. It replaced the earlier React client, and reads the same browser
+The client is a client-rendered SPA built on the experimental `effect/ui`
+modules. It replaced the earlier React client, and reads the same browser
 storage, so favourites, the chosen store and sync settings carry over.
 `server/` is the API it talks to.
 
@@ -18,10 +18,10 @@ and pnpm.
 pnpm install
 ```
 
-`@effect/ui` and `@effect/ui-kit` are pinned to the same pkg.pr.new build,
-and take `effect` as a peer. Bump them together.
-Keep `effect` and the other `@effect/*` packages on one version, so there is
-one copy of `effect`.
+The UI modules ship with `effect` itself: `effect/ui`, `effect/ui/html`,
+`effect/ui/kit` and their `testing` entry points. Keep `effect` and the
+`@effect/*` packages, `@effect/ui-devtools` included, on one version, so
+there is one copy of `effect`.
 
 `server/` is its own package, with its own lockfile. The Docker workflow
 builds it into the `timsmart/bunnings-api` image on every push to `main`.
@@ -53,9 +53,10 @@ Chromium: either `pnpm exec playwright install chromium`, or point
 
 ## Layout
 
-The code follows "Organizing an app" in
-`node_modules/@effect/ui/ai-docs/src/10_ui/index.md`, which is also the only
-reliable reference for these modules.
+The code follows the project structure in
+`node_modules/effect/ai-docs/src/90_ui/02_composition/index.md`. The guides
+under `node_modules/effect/ai-docs/src/90_ui/` are the only reliable reference
+for these modules.
 
 ```text
 src/

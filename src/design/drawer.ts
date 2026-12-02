@@ -1,12 +1,12 @@
 import { Effect, Schema, Stream } from "effect"
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
-import { Drawer } from "@effect/ui-kit"
+import { Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
+import { Drawer } from "effect/ui/kit"
 
 /**
  * Focuses the element whose id is `target` as the sheet closes, unless focus
  * has already left the sheet. Mount it on an element inside the sheet's
- * dialog.
+ * portal.
  *
  * The kit moves focus back on its own as the close starts: to the control
  * that opened the dialog, or else to what had focus before it opened. A
@@ -19,13 +19,13 @@ const FocusOnClose = Mount.makeStream(
   "FocusOnClose",
   { args: { open: Schema.Boolean, target: Schema.NullOr(Schema.String) } },
   (node: HTMLElement, args, changes) => {
-    const dialog = node.closest("dialog")!
+    const portal = node.closest("[data-dialog-portal]")!
     let open = args.open
     return changes.pipe(
       Stream.tap(({ open: next, target }) =>
         Effect.sync(() => {
           const focused = document.activeElement
-          const inside = focused === document.body || dialog.contains(focused)
+          const inside = focused === document.body || portal.contains(focused)
           if (open && !next && target !== null && inside) {
             document.getElementById(target)?.focus({ preventScroll: true })
           }
@@ -38,7 +38,7 @@ const FocusOnClose = Mount.makeStream(
 )
 
 /**
- * A bottom sheet over the page: the ui-kit `Drawer`, as a modal. The page
+ * A bottom sheet over the page: the kit's `Drawer`, as a modal. The page
  * behind it takes no presses and doesn't scroll, and focus stays inside.
  * Escape, a press on the backdrop, Android's back gesture and a swipe down
  * all send `onDismissed`, and the sheet stays open until `open` is false.
@@ -82,7 +82,7 @@ export const Sheet = <
     // on the screen
     view: (drawer) =>
       h.div.class("contents").children(
-        drawer.portal(h.dialog)?.children(
+        drawer.portal(h.div)?.children(
           drawer.backdrop(
             h.div.class("drawer-backdrop fixed inset-0 bg-black/50"),
           ),

@@ -1,6 +1,6 @@
 import { Effect, Schema, Stream } from "effect"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { buttonClass } from "../../design/classes.ts"
 import { Icon } from "../../design/icons.ts"
 import { InstallPrompt } from "../services/InstallPrompt.ts"
