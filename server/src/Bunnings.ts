@@ -1,3 +1,5 @@
+import { makePageClient } from "./PageClient.ts"
+import { RateLimiter } from "effect/persistence"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -52,6 +54,12 @@ export class BuildIdError extends Data.TaggedError("BuildIdError") {}
 export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
   make: Effect.gen(function* () {
     const defaultClient = yield* HttpClient.HttpClient
+
+    // A search and its cards share the upstream site's request budget.
+    const pageClient = makePageClient(
+      defaultClient,
+      yield* RateLimiter.RateLimiter,
+    )
 
     // Replays the site's hidden iframe OAuth implicit flow. The redirect chain
     // sets cookies on each hop, and the token arrives in the fragment of the
@@ -128,7 +136,7 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
     const buildId = Effect.fnUntraced(function* (site: Site, refresh: boolean) {
       const cached = buildIds.get(site.origin)
       if (cached && !refresh) return cached
-      const html = yield* defaultClient
+      const html = yield* pageClient
         .get(site.origin)
         .pipe(Effect.flatMap((res) => res.text))
       const id = /"buildId":"([^"]+)"/.exec(html)?.[1]
@@ -145,15 +153,12 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
     ) {
       const location = yield* CurrentLocation
       const get = (id: string) =>
-        defaultClient.get(
-          `${location.site.origin}/_next/data/${id}${path}.json`,
-          {
-            urlParams,
-            headers: {
-              cookie: `storeId=${location.code}; regionCode=${location.region}`,
-            },
+        pageClient.get(`${location.site.origin}/_next/data/${id}${path}.json`, {
+          urlParams,
+          headers: {
+            cookie: `storeId=${location.code}; regionCode=${location.region}`,
           },
-        )
+        })
       let res = yield* get(yield* buildId(location.site, false))
       if (res.status === 404) {
         res = yield* get(yield* buildId(location.site, true))
@@ -328,7 +333,10 @@ export class Bunnings extends Context.Service<Bunnings>()("api/Bunnings", {
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(NodeHttpClient.layerUndici),
+    Layer.provide([
+      NodeHttpClient.layerUndici,
+      RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory)),
+    ]),
   )
 }
 

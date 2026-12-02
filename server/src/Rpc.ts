@@ -29,6 +29,7 @@ const Handlers = Rpcs.toLayer(
 
 const RpcRoute = RpcServer.layerHttp({
   group: Rpcs,
+  disableFatalDefects: true,
   path: "/rpc",
 }).pipe(
   Layer.provide(Handlers),
