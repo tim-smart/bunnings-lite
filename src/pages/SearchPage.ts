@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Layer, Option, Schema } from "effect"
+import { Array as Arr, Layer, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Component, Head, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -197,20 +197,21 @@ export const SearchPageNoDeps = Html.component({
 
     const results = AsyncResult.match(h.queries.results, {
       onInitial: skeletons,
-      onFailure: ({ cause }) =>
+      onFailure: () =>
         h.div
           .class(
             "flex flex-col items-center gap-3 rounded-xl bg-card px-6 py-12 text-center",
           )
+          .attr("role", "alert")
           .children(
             h.h2
               .class("text-lg font-bold text-accent")
               .children("An error occurred while fetching results."),
-            h.pre
-              .class(
-                "max-w-full overflow-x-auto whitespace-pre-wrap text-left text-xs text-muted-foreground",
-              )
-              .children(Cause.pretty(cause)),
+            h.button
+              .attr("type", "button")
+              .class(buttonClass())
+              .on("click", SearchPageMessage.RequestedSearch())
+              .children("Try another search"),
           ),
       onSuccess: ({ value, waiting }) =>
         grid(value.items, waiting ? undefined : JSON.stringify(args)),

@@ -10,6 +10,11 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 import * as Rpc from "effect/rpc/Rpc"
 import * as Schema from "effect/Schema"
 
+export class PageDataError extends Schema.TaggedError<PageDataError>()(
+  "PageDataError",
+  {},
+) {}
+
 export class Rpcs extends RpcGroup.make(
   Rpc.make("search", {
     payload: {
@@ -19,6 +24,7 @@ export class Rpcs extends RpcGroup.make(
       ratingRange: Schema.Option(Schema.Tuple([Schema.Number, Schema.Number])),
     },
     success: SearchResponseData,
+    error: PageDataError,
   }),
   Rpc.make("productInfo", {
     payload: {
@@ -44,6 +50,7 @@ export class Rpcs extends RpcGroup.make(
       id: Schema.String,
     },
     success: Schema.Option(FulfillmentInfoWithLocation),
+    error: PageDataError,
   }),
   Rpc.make("stores", {
     payload: {

@@ -1,5 +1,5 @@
 import { RpcServer, RpcSerialization } from "effect/rpc"
-import { Rpcs } from "./domain/Rpc.ts"
+import { PageDataError, Rpcs } from "./domain/Rpc.ts"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
@@ -15,12 +15,18 @@ const Handlers = Rpcs.toLayer(
     const bunnings = yield* Bunnings
     const bazaar = yield* Bazaar
     return Rpcs.of({
-      search: (request) => bunnings.search(request).pipe(Effect.orDie),
+      search: (request) =>
+        bunnings
+          .search(request)
+          .pipe(Effect.mapError(() => new PageDataError())),
       productInfo: ({ id }) =>
         bunnings.productInfoWithPrice(id).pipe(Effect.orDie),
       productReviews: ({ id }) => bazaar.reviews(id).pipe(Stream.orDie),
       productReviewStats: ({ id }) => bazaar.overview(id).pipe(Effect.orDie),
-      fulfillment: ({ id }) => bunnings.fulfillment(id).pipe(Effect.orDie),
+      fulfillment: ({ id }) =>
+        bunnings
+          .fulfillment(id)
+          .pipe(Effect.mapError(() => new PageDataError())),
       stores: (req) => bunnings.stores(req).pipe(Stream.orDie),
       allStores: () => bunnings.allStores.pipe(Stream.orDie),
     })
